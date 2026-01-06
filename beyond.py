@@ -7,7 +7,7 @@ from pyairtable import Api
 # ==============================================================================
 # 1. CONFIGURAÇÃO & SEGURANÇA
 # ==============================================================================
-st.set_page_config(page_title="Beyond Madeira Manager v3.2", page_icon="🚗", layout="wide")
+st.set_page_config(page_title="Beyond Madeira Manager v3.3", page_icon="🚗", layout="wide")
 
 try:
     AIRTABLE_API_KEY = st.secrets["AIRTABLE_TOKEN"]
@@ -53,7 +53,7 @@ def load_data():
             
             generated_key = raw_name.lower().replace(" ", "_").replace("-", "")
             
-            # --- REGRAS DE BASE DO CARRO (Service Fee) ---
+            # --- REGRAS DE BASE DO CARRO ---
             base_fee = 15.0
             if "panda" in generated_key or "spacestar" in generated_key:
                 base_fee = 40.0
@@ -90,7 +90,7 @@ def is_high_season(check_date):
     m, d = check_date.month, check_date.day
     if m in [7, 8, 9]: return True
     if m == 1 and d <= 5: return True
-    if m == 12 and d >= 20: return True  # 🎄 Regra de Natal
+    if m == 12 and d >= 20: return True
     return False
 
 def calculate_price(car_row, start_dt, end_dt, extra_driver, pick_cost, drop_cost):
@@ -120,7 +120,7 @@ def calculate_price(car_row, start_dt, end_dt, extra_driver, pick_cost, drop_cos
         total_rental += rate
         curr_date += timedelta(days=1)
 
-    # --- SOMA DAS TAXAS ---
+    # Totais
     base_fee = car_row['base_fee'] 
     location_total = pick_cost + drop_cost 
     extras = (5 * days) if extra_driver else 0
@@ -141,7 +141,7 @@ def calculate_price(car_row, start_dt, end_dt, extra_driver, pick_cost, drop_cos
     }
 
 # ==============================================================================
-# 4. GERADOR DE E-MAIL (CORRIGIDO PARA UPSELL COM TAXAS)
+# 4. GERADOR DE E-MAIL
 # ==============================================================================
 def generate_email(res, car_name, client_name, is_upsell, df, s_dt, e_dt, loc_p_name, loc_d_name, p_cost, d_cost):
     
@@ -159,20 +159,17 @@ Free access to our offline Madeira map
         if r['d_low'] > 0: lines.append(f"  • Low Season: {r['d_low']} days x €{p_low} = €{r['d_low']*p_low}")
         if r['d_high'] > 0: lines.append(f"  • High Season: {r['d_high']} days x €{p_high} = €{r['d_high']*p_high}")
         
-        # Bloco de Taxas dentro do Upsell
         fees_txt = f"  • Service Fee: €{r['base_fee']}"
         if r['loc_fee'] > 0: fees_txt += f" + Location Fees: €{r['loc_fee']}"
         lines.append(fees_txt)
-        
         return "\n".join(lines)
 
-    # CENÁRIO UPSELL
+    # UPSELL
     if is_upsell and df is not None:
         try:
             panda = df[df['car_key'].str.contains('panda')].iloc[0]
             ibiza = df[df['car_key'].str.contains('ibiza')].iloc[0]
             
-            # AGORA PASSAMOS OS CUSTOS DE AEROPORTO TAMBÉM NO UPSELL
             c_p = calculate_price(panda, s_dt, e_dt, False, p_cost, d_cost)
             c_i = calculate_price(ibiza, s_dt, e_dt, False, p_cost, d_cost)
 
@@ -197,7 +194,7 @@ We highly recommend the Seat Ibiza for the extra power!
 {benefits}"""
         except: return "Erro: Não encontrei carros para Upsell (Panda/Ibiza)."
 
-    # CENÁRIO CONFIRMAÇÃO
+    # CONFIRMAÇÃO
     else:
         orig = df[df['name'] == car_name].iloc[0]
         fees_text = f"  • Service/Delivery Fee: €{res['base_fee']}"
@@ -228,8 +225,8 @@ Please simply reply with "CONFIRM" if these details work for you.
 # ==============================================================================
 # 5. INTERFACE VISUAL
 # ==============================================================================
-st.title("🚗 Beyond Madeira Manager v3.2")
-st.caption("Correção: Taxas de Aeroporto aplicadas também no Upsell")
+st.title("🚗 Beyond Madeira Manager v3.3")
+st.caption("Correção Visual: Colunas Blindadas")
 
 df = load_data()
 
@@ -249,25 +246,35 @@ if not df.empty:
         c1, c2 = st.columns(2)
         with c1: 
             d_s = st.date_input("Data Retirada"); t_s = st.time_input("Hora Ret", value=time(14,30))
-            loc_pick = st.selectbox("📍 Local Retirada", list(LOCATIONS.keys()), index=1) # Default Airport
+            loc_pick = st.selectbox("📍 Local Retirada", list(LOCATIONS.keys()), index=1) 
         with c2: 
             d_e = st.date_input("Data Devolução"); t_e = st.time_input("Hora Dev", value=time(14,0))
-            loc_drop = st.selectbox("📍 Local Devolução", list(LOCATIONS.keys()), index=1) # Default Airport
+            loc_drop = st.selectbox("📍 Local Devolução", list(LOCATIONS.keys()), index=1)
         
         extra = st.checkbox("Condutor Adicional (€5/dia)")
 
     if st.button("CALCULAR ORÇAMENTO 🚀", type="primary"):
         dt_s = datetime.combine(d_s, t_s)
         dt_e = datetime.combine(d_e, t_e)
-        
         cost_p = LOCATIONS[loc_pick]
         cost_d = LOCATIONS[loc_drop]
         
         res = calculate_price(row, dt_s, dt_e, extra, cost_p, cost_d)
         
         st.markdown("### 💰 Resultado Financeiro")
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Aluguel (Dias)", f"€{res['rental']}")
-        m2.metric("Taxa Base Carro", f"€{res['base_fee']}")
-        m3.metric("Taxas Local (Airp)", f"€{res['loc_fee']}")
-        m4
+        
+        # --- AQUI ESTAVA O ERRO, AGORA ESTÁ BLINDADO ---
+        cols = st.columns(4)
+        cols[0].metric("Aluguel (Dias)", f"€{res['rental']}")
+        cols[1].metric("Taxa Base Carro", f"€{res['base_fee']}")
+        cols[2].metric("Taxas Local (Airp)", f"€{res['loc_fee']}")
+        cols[3].metric("TOTAL FINAL", f"€{res['total']}", delta_color="inverse")
+        # -----------------------------------------------
+        
+        if res['warn']: st.error(res['warn'])
+        st.markdown("---")
+        
+        email = generate_email(res, car_sel, c_name, row['is_bait'], df, dt_s, dt_e, loc_pick, loc_drop, cost_p, cost_d)
+        st.text_area("📧 E-mail:", value=email, height=450)
+else:
+    st.warning("Carregando...")
